@@ -7,6 +7,20 @@
 <meta name="description" content="Free, open-source residential real-estate due diligence: dated history timeline, red flags, and an empirically anchored offer ladder — computed entirely in your browser. Nothing is uploaded.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
 <link rel="stylesheet" href="style.css">
+<!-- Visit counter: Cloudflare Web Analytics, no cookies. It reports the page path, the referring site,
+     browser version and load times, never anything pasted or fetched. It runs only on the published
+     copy, so local runs and forks send nothing. -->
+<script>
+(function () {
+  var token = 'd4b2e8b558784beba41f73d21a7f4611';
+  if (!token || location.hostname !== 'reggie-reuss.github.io') return;
+  var s = document.createElement('script');
+  s.type = 'module';
+  s.src = 'https://static.cloudflareinsights.com/beacon.min.js';
+  s.setAttribute('data-cf-beacon', JSON.stringify({ token: token, spa: false }));
+  document.head.appendChild(s);
+})();
+</script>
 </head>
 <body>
 
@@ -28,7 +42,7 @@
     <ul class="stats">
       <li><b>50 states</b> validation campaign</li>
       <li><b>96.5%</b> cross-source price consistency</li>
-      <li><b>100%</b> client-side — no server, no tracking</li>
+      <li><b>100%</b> client-side — no server, no cookies</li>
       <li><b>MIT</b> licensed</li>
     </ul>
   </div>
@@ -203,8 +217,10 @@
       <a href="https://github.com/Reggie-Reuss/house-recon/blob/main/METHODS.md">Methodology</a> ·
       MIT license · build 2026-08-27b · This page's only own network calls: the
       <a href="https://geocoding.geo.census.gov/">U.S. Census Bureau geocoder</a>
-      and Zillow's address suggester (both just to pin down the address), and
-      the county-records Worker for supported counties. Your pasted or fetched
+      and Zillow's address suggester (both just to pin down the address),
+      the county-records Worker for supported counties, and a cookie-free
+      Cloudflare visit counter (it gets this page's address, the site you came
+      from, your browser version and load times). Your pasted or fetched
       page text is never sent anywhere.
     </p>
   </div>
