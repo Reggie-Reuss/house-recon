@@ -42,3 +42,6 @@ extension/house-recon-companion.zip
 # Personal per-machine config (utility providers for your own area) — BY
 # DESIGN untracked in this public repo; see _local_utilities() in the CLI.
 local_utilities.json
+
+# Embedded web font licence
+!docs/fonts/*.txt

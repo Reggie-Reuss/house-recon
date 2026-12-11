@@ -80,9 +80,12 @@ async function censusLookup(q) {
     const countyKey = Object.keys(geo).find(k => k.includes("Counties"));
     const county = countyKey && geo[countyKey] && geo[countyKey][0];
     const zipM = (m.matchedAddress || "").match(/\b(\d{5})(?:-\d{4})?\s*$/);
+    const c = m.coordinates || {};
     return {
       address: m.matchedAddress,
       zip: zipM ? zipM[1] : null,
+      coords: (typeof c.y === "number" && typeof c.x === "number")
+        ? { lat: c.y, lon: c.x, source: "census" } : null,
       county: county
         ? { name: county.NAME || county.BASENAME, geoid: county.GEOID }
         : null,
@@ -211,6 +214,107 @@ async function fetchCountyRecord(address, county) {
   }
 }
 
+// ---------- aerial view of the lot ----------
+
+// Public-domain orthoimagery (USDA NAIP) from USGS The National Map. No key,
+// no account; the request carries only the map extent around the house.
+const AERIAL_EXPORT =
+  "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/export";
+const AERIAL_WIDTHS = { close: 240, wide: 640 };   // metres of ground across
+// The imagery is about 0.6 m per pixel at best. Asking for more pixels than
+// that makes the service fall back to a much coarser level, so request at
+// most ~0.5 m per pixel and let the browser scale the image up smoothly.
+const AERIAL_MIN_MPP = 0.5;
+
+function aerialUrl(lat, lon, groundWidth, maxW = 960) {
+  const w = Math.min(maxW, Math.round(groundWidth / AERIAL_MIN_MPP));
+  const h = Math.round(w * 560 / 960);
+  const R = 6378137;
+  const x = R * lon * Math.PI / 180;
+  const y = R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const halfW = groundWidth / 2 / Math.cos(lat * Math.PI / 180);
+  const halfH = halfW * h / w;
+  const bbox = [x - halfW, y - halfH, x + halfW, y + halfH]
+    .map(v => v.toFixed(1)).join(",");
+  return `${AERIAL_EXPORT}?bbox=${bbox}&bboxSR=3857&imageSR=3857` +
+    `&size=${w},${h}&format=jpg&f=image`;
+}
+
+function streetViewUrl(c) {
+  return "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" +
+    `${c.lat.toFixed(6)},${c.lon.toFixed(6)}`;
+}
+
+function satelliteUrl(c) {
+  return "https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite" +
+    `&zoom=20&center=${c.lat.toFixed(6)},${c.lon.toFixed(6)}`;
+}
+
+// The suggester returns its best match, which can be a different unit or a
+// neighbour: only trust its map point when the house number and zip agree.
+function sameHouse(md, address) {
+  const num = (address || "").trim().match(/^\d+[A-Za-z]?/);
+  const zip = (address || "").match(/\b(\d{5})(?:-\d{4})?\s*$/);
+  return !!(num && md.streetNumber &&
+    String(md.streetNumber).toLowerCase() === num[0].toLowerCase() &&
+    (!zip || !md.zipCode || String(md.zipCode) === zip[1]));
+}
+
+const AERIAL_NOTES = {
+  census: "Centred on the address's estimated spot along the street, so the " +
+          "house may sit a little off the ring.",
+  zillow: "Centred on the house's map point.",
+};
+
+function setAerialZoom(zoom) {
+  const c = state.coords;
+  if (!c) return;
+  state.aerialZoom = zoom;
+  const frame = $("aerial-frame");
+  const img = $("aerial-img");
+  frame.classList.add("loading");
+  frame.classList.remove("failed");
+  img.onload = () => frame.classList.remove("loading");
+  img.onerror = () => { frame.classList.remove("loading"); frame.classList.add("failed"); };
+  img.src = aerialUrl(c.lat, c.lon, AERIAL_WIDTHS[zoom]);
+  document.querySelectorAll("#aerial [data-zoom]").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.zoom === zoom)));
+}
+
+function showAerial(coords) {
+  const box = $("aerial");
+  if (!box) return;
+  if (!coords) {
+    // Keep a precise point already shown for this address.
+    if (!state.coords || state.coords.address !== state.address) {
+      state.coords = null;
+      box.classList.add("hidden");
+    }
+    return;
+  }
+  const prev = state.coords;
+  if (prev && prev.address === state.address && prev.source === "zillow" &&
+      coords.source === "census") return;
+  state.coords = { ...coords, address: state.address };
+  box.classList.remove("hidden");
+  $("aerial-note").textContent = AERIAL_NOTES[coords.source] || "";
+  $("sv-link").href = streetViewUrl(coords);
+  $("gm-link").href = satelliteUrl(coords);
+  setAerialZoom(state.aerialZoom || "wide");
+}
+
+function aerialReportHtml() {
+  const c = state.coords;
+  if (!c || c.address !== state.address) return "";
+  return `<h2>From above</h2><figure class="aerial-report">` +
+    `<div class="aerial-frame"><img alt="Aerial view of the lot" src="${esc(aerialUrl(c.lat, c.lon, AERIAL_WIDTHS.wide))}">` +
+    `<span class="aerial-ring" aria-hidden="true"></span></div>` +
+    `<figcaption>${esc(AERIAL_NOTES[c.source] || "")} ` +
+    `<a href="${esc(streetViewUrl(c))}" target="_blank" rel="noopener">Street View ↗</a> · ` +
+    `<a href="${esc(satelliteUrl(c))}" target="_blank" rel="noopener">Google Maps satellite ↗</a> · ` +
+    `Imagery: USDA NAIP via USGS The National Map (public domain).</figcaption></figure>`;
+}
+
 // Resolve the house's zpid via Zillow's public address suggester (CORS-open)
 // so the listing URL is the canonical /homedetails/{zpid}_zpid/ page. The
 // search-URL fallback breaks for off-market homes and for users whose saved
@@ -224,6 +328,10 @@ async function resolveZpid(address) {
     const data = await res.json();
     const md = data && data.results && data.results[0] &&
       data.results[0].metaData;
+    if (md && typeof md.lat === "number" && typeof md.lng === "number" &&
+        address === state.address && sameHouse(md, address)) {
+      showAerial({ lat: md.lat, lon: md.lng, source: "zillow" });
+    }
     if (md && md.zpid) {
       state.zpid = md.zpid;
       setOpenLink("open-listing",
@@ -247,6 +355,7 @@ function selectMatch(m, btn) {
     .forEach(el => el.classList.remove("selected"));
   if (btn) btn.classList.add("selected");
   state.address = m.address;
+  showAerial(m.coords);
   state.soldWindow = "6mo";
   state.soldRetried = false;
   fetchCountyRecord(m.address, m.county);
@@ -268,6 +377,7 @@ async function findAddress() {
   const status = $("addr-status");
   $("addr-matches").innerHTML = "";
   state.address = null;
+  showAerial(null);
   if (q.length < 8) {
     setStatus(status, "Type a full street address, city, and state.", true);
     return;
@@ -618,12 +728,102 @@ function tableHtml(headers, rows) {
       `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
+function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
+
+// The at-a-glance card: key numbers, the first red flags and the offer
+// ladder as bars. Used at the top of every report and, on the demo house,
+// as the landing page's preview (opts.sample).
+function scorecardHtml(r, opts = {}) {
+  const z = r.zillow, a = r.analysis, H = [];
+  const comma = (r.address || "").indexOf(",");
+  const street = comma > 0 ? r.address.slice(0, comma) : (r.address || "This house");
+  if (opts.sample) {
+    H.push(`<div class="sc-head"><span class="sc-addr">${esc(street)}</span>` +
+      `<span class="sc-tag">Sample · fictional</span></div>`);
+  }
+
+  const cuts = a.price_cuts || {};
+  const est = a.comp_value_estimate;
+  const gap = a.value_gap_pct;
+  const mot = a.motivation || { score: 0, reasons: [] };
+  const score = Math.round(mot.score || 0);
+  const tile = (label, value, sub, subCls) =>
+    `<div class="tile"><span class="t-label">${label}</span>` +
+    `<span class="t-value">${value}</span>` +
+    `<span class="t-sub${subCls ? " " + subCls : ""}">${sub}</span></div>`;
+  H.push(`<div class="tiles">`);
+  H.push(tile("Asking", z.price ? fmtMoney(z.price) : "n/a",
+    cuts.cuts && cuts.cuts.length
+      ? `${cuts.pct_from_peak}% below peak ask` : "no price cuts found"));
+  H.push(tile("Sold-comps value", est ? fmtMoney(est.value) : "n/a",
+    gap === null || gap === undefined
+      ? (est ? "no asking price to compare" : "add sold comps to value it")
+      : `ask is ${Math.abs(gap)}% ${gap >= 0 ? "above" : "below"}`,
+    gap > 0 ? "up" : gap < 0 ? "down" : ""));
+  H.push(tile("Time on market", `${a.cumulative_market_days}<small> days</small>`,
+    `${plural(a.relist_count, "relist")} · ${plural(a.failed_pendings, "failed pending")}`));
+  H.push(`<div class="tile"><span class="t-label">Seller motivation</span>` +
+    `<span class="t-value">${score}<small>/100</small></span>` +
+    `<div class="meter" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, score))}%"></i></div></div>`);
+  H.push(`</div>`);
+
+  const flags = a.red_flags || [];
+  const show = opts.sample ? 3 : 4;
+  H.push(`<div class="sc-block"><p class="sc-title">Red flags <span>${flags.length} found</span></p><ul class="sc-flags">`);
+  if (!flags.length) H.push(`<li class="none">None detected automatically.</li>`);
+  for (const f of flags.slice(0, show)) H.push(`<li>${esc(f)}</li>`);
+  if (flags.length > show) {
+    H.push(`<li class="more">+ ${flags.length - show} more ${opts.sample ? "in the full report" : "below"}</li>`);
+  }
+  H.push(`</ul></div>`);
+
+  const ladder = a.offer_ladder || [];
+  H.push(`<div class="sc-block"><p class="sc-title">Offer ladder <span>` +
+    (ladder.length ? `${esc((a.ladder_anchoring || {}).mode || "heuristic")} anchoring · est. acceptance odds` : "") +
+    `</span></p>`);
+  if (ladder.length) {
+    let best = 0;
+    ladder.forEach((rung, i) => {
+      if (rung.expected_savings > ladder[best].expected_savings) best = i;
+    });
+    H.push(`<div class="ladder">`);
+    ladder.forEach((rung, i) => {
+      const odds = rung.acceptance_probability_pct;
+      H.push(`<div class="rung${i === best ? " best" : ""}">` +
+        `<span class="r-offer">${fmtMoney(rung.offer)}</span>` +
+        `<span class="r-pct">${rung.pct_of_list}%</span>` +
+        `<span class="r-bar" aria-hidden="true"><i style="width:${odds}%"></i></span>` +
+        `<span class="r-odds">~${odds}%</span></div>`);
+    });
+    H.push(`</div><p class="ladder-note">Shaded: the best expected savings ` +
+      `(${fmtMoney(ladder[best].expected_savings)}, odds × discount). Estimates, not predictions.</p>`);
+  } else {
+    H.push(`<p class="ladder-note">Unavailable: no asking price was found.</p>`);
+  }
+  H.push(`</div>`);
+  return H.join("");
+}
+
+function renderHeroPreview() {
+  const box = $("hero-preview");
+  if (!box || typeof DEMO_ZILLOW_TEXT === "undefined") return;
+  try {
+    const r = analyzeAll({ address: DEMO_ADDRESS, listingText: DEMO_ZILLOW_TEXT,
+      marketText: DEMO_MARKET_TEXT, soldText: DEMO_SOLD_TEXT, zipCode: DEMO_ZIP });
+    box.innerHTML = scorecardHtml(r, { sample: true });
+  } catch (err) {
+    box.innerHTML = `<p class="preview-empty">Sample unavailable: ${esc(err.message)}</p>`;
+  }
+}
+
 function renderReport(r) {
   const z = r.zillow, a = r.analysis, H = [];
-  H.push(`<h1>Due Diligence Report: ${esc(r.address)}</h1>`);
-  H.push(`<p class="genline">Generated ${r.generated} in your browser — listing-only mode. ` +
-    `The <a href="https://github.com/Reggie-Reuss/house-recon">CLI</a> adds county ` +
-    `records, photos, maps, and the optional AI judgment layer.</p>`);
+  H.push(`<h1>${esc(r.address)}</h1>`);
+  H.push(`<p class="genline">Generated ${r.generated} in your browser` +
+    (r.county ? `, with the ${esc(r.county.county || "county")} record` : "") +
+    `. The <a href="https://github.com/Reggie-Reuss/house-recon#the-command-line-version">command-line version</a> ` +
+    `adds listing photos, map captures and an optional AI review.</p>`);
+  H.push(`<div class="scorecard">${scorecardHtml(r)}</div>`);
 
   const snap = [
     ["Asking price", fmtMoney(z.price)],
@@ -647,8 +847,9 @@ function renderReport(r) {
   }
   H.push("<h2>Snapshot</h2>");
   H.push(tableHtml(["Field", "Value"], snap));
+  H.push(aerialReportHtml());
 
-  H.push("<h2>Dated History Timeline</h2>");
+  H.push("<h2>Timeline</h2>");
   H.push(tableHtml(["Date", "Event", "Price", "Source"],
     a.timeline.length
       ? a.timeline.map(ev => [esc(ev.date), esc(ev.event),
@@ -666,12 +867,12 @@ function renderReport(r) {
   H.push(`<li>Flip indicator: ${a.flip_flag ? "<b>" + esc(a.flip_flag) + "</b>" : "none"}</li>`);
   H.push("</ul>");
 
-  H.push("<h2>Red Flags</h2>");
+  H.push("<h2>Red flags</h2>");
   H.push(a.red_flags.length
     ? a.red_flags.map(f => `<div class="flag">${esc(f)}</div>`).join("")
     : `<div class="okflag">None detected automatically.</div>`);
 
-  H.push("<h2>Offer Strategy</h2>");
+  H.push("<h2>Offer strategy</h2>");
   if (r.market) {
     const bits = [];
     if (r.market.label) bits.push(esc(r.market.label));
@@ -707,13 +908,13 @@ function renderReport(r) {
   }
 
   if (z.tax_history.length) {
-    H.push("<h2>Listing Tax History</h2>");
+    H.push("<h2>Tax history (listing)</h2>");
     H.push(tableHtml(["Year", "Taxes", "Change", "Assessment"],
       z.tax_history.map(t => [t.year, fmtMoney(t.taxes),
         t.change_pct !== null ? t.change_pct + "%" : "", fmtMoney(t.assessment)])));
   }
   if (r.comps && r.comps.rows.length) {
-    H.push(`<h2>Sold Comps (${r.comps.n} parsed)</h2>`);
+    H.push(`<h2>Sold comps <span class="caveat">(${r.comps.n} parsed)</span></h2>`);
     H.push(tableHtml(["Price", "Beds", "Sqft", "$/sqft", "Address"],
       r.comps.rows.slice(0, 15).map(c => [fmtMoney(c.price), c.beds ?? "",
         c.sqft ? c.sqft.toLocaleString("en-US") : "n/a",
@@ -722,7 +923,7 @@ function renderReport(r) {
 
   if (r.county) {
     const c = r.county;
-    H.push(`<h2>County Record — ${esc(c.county)}</h2>`);
+    H.push(`<h2>County record: ${esc(c.county)}</h2>`);
     H.push(tableHtml(["Field", "Value"], [
       ["Owner", esc(c.owner || "n/a")],
       ["Parcel", esc(c.parcel_id || "n/a")],
@@ -740,7 +941,7 @@ function renderReport(r) {
         [esc(t.date), t.amount ? fmtMoney(t.amount) : "(no consideration)"])));
     }
     if (c.values.length) {
-      H.push("<h3>Value History (county)</h3>");
+      H.push("<h3>Value history (county)</h3>");
       H.push(tableHtml(["Year", "Appraised (100%)", "Assessed (35%)"],
         c.values.slice(0, 6).map(v =>
           [String(v.year), fmtMoney(v.appraised), fmtMoney(v.assessed)])));
@@ -753,7 +954,7 @@ function renderReport(r) {
     }
   }
 
-  H.push("<h2>Data Gaps</h2>");
+  H.push("<h2>Data gaps</h2>");
   H.push(r.gaps.length
     ? "<ul>" + r.gaps.map(g => `<li>${esc(g)}</li>`).join("") + "</ul>"
     : "<ul><li>None.</li></ul>");
@@ -778,6 +979,7 @@ function downloadMd() {
 function loadDemo() {
   $("addr-input").value = DEMO_ADDRESS;
   state.address = DEMO_ADDRESS;
+  showAerial(null);   // fictional address: no real place to show
   state.countySections = null;
   state.countyMeta = null;
   state.zpid = null;
@@ -947,6 +1149,9 @@ $("addr-input").addEventListener("keydown", e => {
 $("analyze").addEventListener("click", analyze);
 $("download-md").addEventListener("click", downloadMd);
 $("load-demo").addEventListener("click", loadDemo);
+if ($("hero-demo")) $("hero-demo").addEventListener("click", loadDemo);
+document.querySelectorAll("#aerial [data-zoom]").forEach(b =>
+  b.addEventListener("click", () => setAerialZoom(b.dataset.zoom)));
 for (const kind of ["listing", "market", "sold"]) {
   $("paste-" + kind).addEventListener("input", validateDebounced);
   $("open-" + kind).addEventListener("click", () => { lastOpened = kind; });
@@ -979,5 +1184,6 @@ window.addEventListener("focus", () => {
 });
 
 installBookmarklet();
+renderHeroPreview();
 // If the extension's content script loaded before us, ask it to re-announce.
 window.postMessage({ type: "hr-ext-ping" }, window.location.origin);

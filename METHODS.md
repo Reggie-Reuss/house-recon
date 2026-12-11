@@ -1,6 +1,6 @@
 # house-recon — Methods
 
-The definitive methodology reference for **house-recon**, an open-source due-diligence toolkit for single-family residential property research. Every method below can be run by a human researcher or an LLM agent. The workflow was validated end-to-end on a real Butler County, Ohio purchase investigation; all examples here use placeholder addresses (e.g. `123 Main St, Anytown OH`).
+The definitive methodology reference for **house-recon**, an open-source due-diligence toolkit for single-family residential property research. Every method below can be run by a human researcher or an LLM agent. The workflow was validated end-to-end on a real purchase investigation; all examples here use placeholder addresses (e.g. `123 Main St, Anytown OH`).
 
 **Part 1** documents the core methods the toolkit implements today. **Part 2** documents untapped methods queued for future implementation. Each method follows the same shape: *What it tells you / How to do it / Data source specifics / Automatable? / Gotchas*.
 

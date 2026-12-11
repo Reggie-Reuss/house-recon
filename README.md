@@ -1,164 +1,205 @@
 # house-recon
 
-Automated residential real-estate due diligence for a single address — in your browser, or in one Python file.
+Due diligence for a house you are thinking of buying. Type an address and get the story the listing doesn't tell: a dated history of the house, red flags, the county record, a seller-motivation score, and an offer ladder with estimated acceptance odds.
 
-Give it an address; it gathers the public record and produces a dated timeline, a red-flag analysis, an offer ladder with estimated acceptance odds, and a markdown report — ready for human (or AI) review.
+**[Open the analyzer](https://reggie-reuss.github.io/house-recon/)** · [Chrome extension](https://chromewebstore.google.com/detail/house-recon-companion/hfeipempelbcdegkngoibcbfihpnadfm) · [Edge add-on](https://microsoftedge.microsoft.com/addons/detail/pcjimembldibfmigkhcpbpgfjlkoncdj) · [Sample report](examples/742-juniper-hollow-ln-anytown-oh-45099/report.md) · [Methods](METHODS.md)
 
-## Use it in your browser — no install
+<a href="https://reggie-reuss.github.io/house-recon/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/site-hero-dark.png">
+    <img alt="The house-recon analyzer, with a sample report for a fictional house" src="docs/assets/site-hero-light.png">
+  </picture>
+</a>
 
-[![The browser analyzer: red flags and offer strategy](docs/assets/web-report.png)](https://reggie-reuss.github.io/house-recon/)
+It comes three ways, all running the same analysis engine:
 
-**[reggie-reuss.github.io/house-recon](https://reggie-reuss.github.io/house-recon/)** runs the analysis engine entirely client-side. Listing sites block robots, but they don't block *you* — so the pages are fetched by you, three ways (pick one):
+| | Install | What it adds |
+| --- | --- | --- |
+| **[Web analyzer](https://reggie-reuss.github.io/house-recon/)** | Nothing | The full analysis, computed in your browser. You bring the pages in by copy and paste or a bookmarklet. |
+| **[Companion extension](extension/)** | One click from the Chrome or Edge store | Fetches the listing, market and sold-comps pages for you, in a minimized window of your own browser. |
+| **[Command-line version](#the-command-line-version)** | Python and Chrome | A full dossier: listing photos, map captures, county contradiction checks and an optional AI review. |
 
-1. **[Companion extension](extension/#install)** (Chrome/Edge, one-click store install) — fully automatic: pick the address, click **Fetch pages automatically**, and it loads the listing, market, and sold-comps pages quietly in a minimized window in your own browser — live per-page progress on the analyzer, surfacing only if a site asks for a human check — and the report renders itself.
-2. **Grab page bookmarklet** (no install) — drag it to your bookmarks bar once; on each page, one click scrolls, copies, and the analyzer's box fills itself when you switch back.
-3. **Manual copy** (always works) — <kbd>Ctrl</kbd>+<kbd>A</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd> on each page; the boxes auto-fill from your clipboard.
+## What you get
 
-Out comes the timeline, red flags, seller-motivation score, and the empirically anchored offer ladder (zips with thin recent sales widen the comps window to a full year automatically) — rendered in the page and downloadable as Markdown. **Nothing you paste or fetch leaves your machine**; the page's only own network calls are the U.S. Census geocoder and Zillow's address suggester — both just to pin down the exact address, off-market homes included — plus the county Worker below and, on the published copy only, a cookie-free visit counter ([Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/)) that receives the page path, the referring site, browser and system versions, and page-speed timings, never anything you paste or fetch. The counter snippet at the end of `<head>` in `docs/index.html` runs only on `reggie-reuss.github.io`, so forks and local copies send nothing. A *Load demo data* button lets you try it with synthetic data first.
+- **A dated history.** Listing events (listed, price changes, pending, back on market, sold) and county deed transfers in one timeline, so a house that has been on and off the market for a year can't hide it.
+- **Red flags,** computed automatically: price cuts and relists, failed pendings, flips (a short hold followed by a big markup), tax-assessment jumps without matching permits, county reappraisal jumps, and, in the command-line version, beds, baths, square footage or year built that disagree with the county.
+- **The county record** where it is supported: owner, parcel, transfers, value history, current taxes, permits, and an Ohio tax projection at the asking price. The web analyzer covers 33 counties in Ohio and Indiana.
+- **A seller-motivation score** from 0 to 100, built from documented signals: days on market, cuts, failed pendings, relists, and, from the county record, an absentee owner, the gap to the county value and the seller's cost basis.
+- **An offer ladder:** four offers with estimated acceptance odds and expected savings. It is anchored to your zip's real market (median sale-to-list ratio and days on market) and to a value estimate from recent sold comps, and it says which mode it used and shows the math.
+- **A view from above:** public-domain aerial imagery of the house and its surroundings as soon as the address is found, with one-click links to Google Street View and Google Maps satellite.
+- **A Markdown report** to keep, share with your agent, or hand to an LLM.
 
-The browser version covers the listing-driven analysis — plus, with the free [county Worker](workers/county/) deployed, the **county auditor record** (owner, transfers merged into the timeline, value history, current taxes, an Ohio tax projection at the asking price, and a reappraisal red flag). Coverage is registry-driven and discovered by crawling whole states for supported portal platforms — 33 counties across Ohio and Indiana so far, with the live list served by the Worker's `/counties` route; see [workers/county](workers/county/). The CLI below adds what a static page can't: photo downloads, county contradiction checks, map captures, and the optional AI judgment layer.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/site-report-dark.png">
+  <img alt="The report's scorecard: asking price, sold-comps value, time on market, seller motivation, red flags and the offer ladder" src="docs/assets/site-report-light.png">
+</picture>
 
-## The CLI: full dossier
+## Use it in your browser
 
-Point it at an address; it drives your locally installed Chrome headed, gathers everything, and writes the report plus a full photo index for visual review.
+Open **[reggie-reuss.github.io/house-recon](https://reggie-reuss.github.io/house-recon/)**, type an address and pick the match. Then bring in the pages one of three ways:
+
+1. **The companion extension** ([Chrome](https://chromewebstore.google.com/detail/house-recon-companion/hfeipempelbcdegkngoibcbfihpnadfm), [Edge](https://microsoftedge.microsoft.com/addons/detail/pcjimembldibfmigkhcpbpgfjlkoncdj)). Click **Fetch pages automatically**. It loads the listing, the zip's market page and the recent-sales search in a minimized window, reads them and closes them, in about 10 to 30 seconds, and the report renders itself. If a site asks for a human check, that window comes forward and waits for you.
+2. **The Grab page bookmarklet.** Drag it to your bookmarks bar once; on each page, one click scrolls the page and copies its text, and the analyzer's box fills itself when you switch back.
+3. **Copy and paste.** <kbd>Ctrl</kbd>+<kbd>A</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd> on each page. The boxes fill from your clipboard.
+
+**Load demo data** runs the whole thing on a fictional house first.
+
+### Why it works this way
+
+Listing sites block scraping servers, but they serve normal visitors. So house-recon never asks a server to fetch a listing: the pages are opened in *your* browser, with your own session, and the analyzer reads their text. That keeps the project free to run, with no API keys, accounts or proxy servers, and it means nothing you fetch is uploaded anywhere.
+
+### What the page sends
+
+- The address, to the [U.S. Census Bureau geocoder](https://geocoding.geo.census.gov/) and Zillow's address suggester, to pin down the exact house (off-market homes included).
+- The address, to the [county Worker](workers/county/), when the house is in a supported county.
+- The map area around the house, to [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map), for the aerial view (public-domain USDA NAIP imagery, about 1 metre per pixel).
+- On the published copy only, a cookie-free visit counter ([Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/)) receives the page path, the referring site, browser and system versions, and page-speed timings. The snippet at the end of `<head>` in `docs/index.html` runs only on `reggie-reuss.github.io`, so forks and local copies send nothing.
+
+Page text you paste or fetch never leaves your machine. The extension's own privacy policy is in [extension/PRIVACY.md](extension/PRIVACY.md).
+
+## The command-line version
+
+Point it at an address. It drives your locally installed Chrome (headed, so you see it work), gathers everything, and writes a report plus every listing photo for visual review.
 
 ![Terminal output of a house-recon run](docs/assets/terminal.png)
 
-### Two run modes
+On top of the browser analysis it adds:
 
-| | Offline (default) | AI judgment layer (`--ai`) |
-|---|---|---|
-| Requirements | Python + Chrome. **No AI, no API key.** | Also `pip install anthropic` + Anthropic API credentials |
-| Data gathering | ✅ full pipeline | ✅ same |
-| Timeline, red flags, tax projection | ✅ deterministic | ✅ same |
-| Offer ladder | ✅ empirically anchored when zip stats + sold comps are captured (heuristic fallback) | ✅ same **plus** AI-refined ladder with per-rung rationale |
-| Photo review | Photo index + fill-in-the-blank checklist | ✅ per-photo condition notes, defects, answered checklist |
-| Work items & costs | manual | ✅ itemized with urgency + cost ranges |
-| Verdict | manual | ✅ negotiation points + bottom-line verdict |
+- **Full-resolution listing photos**, saved locally, with a photo index and a checklist for condition review (roof, grading, water staining, deferred maintenance, staging tricks).
+- **Google Maps captures:** satellite and street view, for lot context, neighbours and the roofline.
+- **County contradiction checks:** listing facts compared with the county's dwelling card.
+- **An optional AI review (`--ai`)**: a Claude vision pass over every photo (condition notes and defects per photo), then a synthesis over the whole dossier: condition grade, work items with urgency and cost ranges, an AI-refined offer ladder with the evidence for each step, negotiation points and a bottom-line verdict.
 
-The AI mode uses the official [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python) (default model `claude-opus-5`) with structured JSON-schema outputs — swap models with `--ai-model`. Credentials resolve from `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or an `ant auth login` profile. Already ran a house offline? Add the AI pass without re-scraping:
+| | Offline (default) | With the AI review (`--ai`) |
+| --- | --- | --- |
+| Needs | Python and Chrome. No AI, no API key. | Also `pip install anthropic` and Anthropic API credentials |
+| Data gathering, timeline, red flags, tax projection | ✅ | ✅ |
+| Offer ladder | ✅ market-anchored, heuristic fallback | ✅ plus an AI-refined ladder with a rationale per step |
+| Photo review | Photo index and a checklist to fill in | ✅ condition notes and defects per photo |
+| Work items and costs, verdict | You fill them in | ✅ itemized, with a bottom-line verdict |
 
-```bash
-python house_recon.py "123 Main St, Anytown, OH 45000" --out reports --resume --ai
-```
+The AI review uses the official [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python) with structured JSON-schema outputs (default model `claude-opus-5`; change it with `--ai-model`). Credentials come from `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or an `ant auth login` profile.
 
-## What it does
+### Install
 
-- **Zillow listing pull** — facts, description, price history, and tax history for the address.
-- **Full-resolution photo download** — every listing photo, saved locally for visual condition review (roof, grading, water staining, deferred maintenance, staging tricks).
-- **County auditor record** — owner, transfer history, dwelling card, value history, tax rates and distribution, and permits. A **Butler County, OH** adapter is included; other counties can be added (see [Extending](#extending)).
-- **Google Maps captures** — satellite and street-view screenshots for lot context, neighboring properties, and roofline checks.
-- **Merged timeline** — listing events, transfers, value changes, and permits interleaved into one dated history.
-- **Red-flag analysis** — automatically computed:
-  - price cuts and relists
-  - failed pendings
-  - flip patterns (short hold + resale markup)
-  - assessment jumps without matching permits
-  - listing-vs-county contradictions (beds, baths, square footage, year built)
-  - Ohio property-tax projections after reappraisal at the pending sale price
-- **Offer strategy** — a seller-motivation score (0–100) from documented signals (days on market, cuts, failed pendings, relists, absentee owner, county-value gap, cost basis) mapped to an offer ladder: 4 rungs with estimated acceptance odds and expected savings. Works fully offline.
-- **Empirical anchoring** — the ladder anchors to *observed* data when it can get it: the zip's median sale-to-list ratio and days on market (scraped from the Redfin housing-market page) set the base discount and curve slope, and a sold-comps value estimate (median $/sqft of the zip's last-6-months sales, similar size/beds preferred) shifts the curve by the ask-vs-value gap. The report labels the anchoring mode (`empirical` / `comps-adjusted` / `heuristic`) and shows the math. Still calibrated estimates — not a fitted statistical model.
-- **AI judgment layer (optional, `--ai`)** — a Claude vision pass over every downloaded photo (condition notes + defects per photo), then a synthesis pass over the whole dossier: condition grade, work items with urgency and cost ranges, answered visual checklist, an AI-refined offer ladder with evidence-based rationale per rung, negotiation points, and a bottom-line verdict.
-- **Report skeleton** — a markdown report with the data filled in and a photo index; in offline mode the visual-review sections are structured for a person or an LLM to complete, in `--ai` mode they arrive completed.
-
-house-recon collects and organizes; it does not replace an inspection, a title search, or an agent. See [METHODS.md](METHODS.md) for the full due-diligence methodology, including techniques not yet automated.
-
-**See a complete sample report:** [examples/742-juniper-hollow-ln-anytown-oh-45099/report.md](examples/742-juniper-hollow-ln-anytown-oh-45099/report.md) — a synthetic demo (fictional address and data, generated by [`examples/make_demo.py`](examples/make_demo.py)) built to trip every analysis feature: flip detection, failed pending, relist, price cuts, unpermitted-renovation signal, absentee owner, a listing/county contradiction, and the empirically anchored offer ladder.
-
-## Why headed Chrome
-
-house-recon uses [Playwright](https://playwright.dev/python/) to drive your **real, locally installed Chrome — headed, by default**. Listing and mapping sites tolerate a genuine browser session far better than headless HTTP scraping: you get real rendering, real cookies, and far fewer blocks and CAPTCHAs. You will see a browser window open and navigate; that is expected.
-
-## Install
-
-Requires **Python 3.10+** and a system install of **Google Chrome or Microsoft Edge** (no separate browser download needed).
+Needs **Python 3.10+** and **Google Chrome or Microsoft Edge** (no separate browser download).
 
 ```bash
 pip install -r requirements.txt
-```
 
-Optional fallback, if you have neither Chrome nor Edge installed:
-
-```bash
+# only if you have neither Chrome nor Edge:
 python -m playwright install chromium
-```
 
-Optional, only for the AI judgment layer:
-
-```bash
+# only for the AI review:
 pip install anthropic
-# then set ANTHROPIC_API_KEY, or run `ant auth login`
 ```
 
-## Usage
+### Run
 
 ```bash
 python house_recon.py "123 Main St, Anytown, OH 45000" --out reports
+
+# add the AI review to a house you already ran, without fetching again:
+python house_recon.py "123 Main St, Anytown, OH 45000" --out reports --resume --ai
 ```
 
-### Flags
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--out DIR` | `reports` | Output directory root. Each run writes to `DIR/<address-slug>/`. |
-| `--county NAME` | auto | County adapter to use. Auto-detected from the address when possible; `butler-oh` is the adapter shipped today. |
-| `--headless` | off | Run the browser headless. Expect more blocks; headed is the supported mode. |
-| `--skip-photos` | off | Skip downloading listing photos. |
-| `--skip-maps` | off | Skip Google Maps satellite/street-view captures. |
-| `--skip-county` | off | Skip the county auditor pull (useful outside supported counties). |
-| `--skip-trulia` | off | Skip the Trulia cross-reference stage. |
-| `--zillow-url URL` | auto | Explicit Zillow `/homedetails/` URL, if the address search lands wrong. |
-| `--resume` | off | Skip scraping; reload `raw/parsed.json` + photos from this address's previous run (e.g. to add `--ai` after the fact). |
-| `--skip-market` | off | Skip the zip market-temperature and sold-comps stages. |
-| `--refresh-market` | off | With `--resume`: re-scrape only the zip market stats + sold comps (light browser session). |
-| `--ai` | off | Enable the Claude judgment layer (photo review, work items, refined offer ladder, verdict). Needs `pip install anthropic` + credentials. |
-| `--ai-model MODEL` | `claude-opus-5` | Claude model for the judgment layer. |
-| `--ai-photos N` | 30 | Max photos sent for AI review. |
-| `--ai-batch N` | 10 | Photos per vision request. |
-
-Run `python house_recon.py --help` for the authoritative list.
-
-## Output layout
+Each run writes to its own folder:
 
 ```
 reports/
 └── 123-main-st-anytown-oh-45000/
-    ├── report.md        # report skeleton: facts, timeline, red flags, photo index
+    ├── report.md        # facts, timeline, red flags, offer ladder, photo index
     ├── photos/          # full-resolution listing photos
-    ├── maps/            # satellite + street-view screenshots
-    └── raw/             # raw captured data (JSON/HTML) for reproducibility
+    ├── maps/            # satellite and street-view captures
+    └── raw/             # raw captured data (JSON/HTML), for reproducibility
 ```
 
-## IMPORTANT: privacy note
+`reports/` is gitignored on purpose: reports hold real addresses, owner names and transactions. Keep them out of any public fork.
 
-The `reports/` directory is **gitignored by design**. Analysis output contains street addresses, owner names, and transaction details for real people. Keep your personal reports out of any public fork — do not weaken the `.gitignore` rule, and do not commit report output to a repository others can see.
+<details>
+<summary>All flags</summary>
 
-## Extending
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--out DIR` | `reports` | Output folder. Each run writes to `DIR/<address-slug>/`. |
+| `--county NAME` | auto | County adapter. Detected from the address when possible; `butler-oh` ships today. |
+| `--headless` | off | Run the browser headless. Expect more blocks; headed is the supported mode. |
+| `--skip-photos` | off | Don't download listing photos. |
+| `--skip-maps` | off | Don't capture satellite and street views. |
+| `--skip-county` | off | Skip the county auditor pull (useful outside supported counties). |
+| `--skip-trulia` | off | Skip the Trulia cross-reference. |
+| `--skip-market` | off | Skip the zip market stats and sold comps. |
+| `--zillow-url URL` | auto | Use this Zillow `/homedetails/` URL if the address search lands on the wrong house. |
+| `--resume` | off | Don't fetch; reload `raw/parsed.json` and photos from the last run of this address. |
+| `--refresh-market` | off | With `--resume`: fetch only the zip market stats and sold comps again. |
+| `--ai` | off | Turn on the AI review. |
+| `--ai-model MODEL` | `claude-opus-5` | Claude model for the AI review. |
+| `--ai-photos N` | 30 | Most photos sent for review. |
+| `--ai-batch N` | 10 | Photos per vision request. |
 
-Adding support for your county's auditor portal means implementing a small adapter with two responsibilities:
+`python house_recon.py --help` is the authoritative list.
 
-1. **Search** — given an address (or parcel number), navigate your county's portal and land on the property record page.
-2. **Parse** — extract owner, transfer history, dwelling card, value history, tax rates/distribution, and permits into the common record structure the Butler County, OH adapter produces.
+</details>
 
-Use the Butler County adapter in `house_recon.py` as the reference implementation. County portals vary wildly (some are Vision, some Tyler, some homegrown), so adapters are intentionally self-contained. **PRs welcome.**
+## How it is built
 
-Two more places contributions land:
+```mermaid
+flowchart LR
+  addr([Address]) --> census[Census geocoder<br/>and Zillow suggester]
+  subgraph browser [Your browser]
+    pages[Listing, market and<br/>sold-comps pages] -->|extension, bookmarklet<br/>or copy and paste| engine[recon.js engine]
+    engine --> report[Report and<br/>Markdown download]
+  end
+  census --> pages
+  addr --> worker[County Worker<br/>on Cloudflare] -->|auditor record| engine
+```
 
-- **The browser analyzer** ([docs/](docs/)) is a dependency-free static page; [`docs/recon.js`](docs/recon.js) is a line-for-line port of the Python parsers and analysis functions. `house_recon.py` is the reference implementation — if you change a parser or the offer engine, update both. New county adapters can also register their FIPS code in `docs/app.js` (`CLI_COUNTY_ADAPTERS`) so the address lookup advertises them.
-- **The synthetic demo** regenerates with `python examples/make_demo.py`, which rebuilds both the sample report and the web app's demo data from one source of truth.
+- **One engine, two languages.** `house_recon.py` is the reference implementation. `docs/recon.js` is a line-for-line port of its parsers and analysis, and `examples/make_demo.py` builds the same synthetic house for both, so the two can be checked against each other number for number.
+- **County records through a Worker.** County auditor portals are public but send no CORS headers, so a page can't read them. A small Cloudflare Worker (free tier) does the portal's session-and-search exchange and returns the record as JSON. Its county list is generated by a crawler that walks whole states for supported portal platforms and checks each one live, rather than a hand-picked list; the page loads it from the Worker at startup.
+- **No build step and no dependencies** on the web side: plain HTML, CSS and JavaScript, served by GitHub Pages.
 
-## Methodology
-
-See [METHODS.md](METHODS.md) for the full due-diligence methodology this tool is built around, including manual techniques that are not yet automated.
+| Path | Job |
+| --- | --- |
+| `house_recon.py` | The command-line pipeline: browser automation, parsers, analysis, offer ladder, AI review, report |
+| `docs/index.html`, `docs/app.js` | The analyzer page: address lookup, page intake, extension handshake, report |
+| `docs/recon.js` | The analysis engine, ported from `house_recon.py` |
+| `docs/bookmarklet.js` | The Grab page bookmarklet |
+| `docs/demo-data.js` | The demo house, generated by `examples/make_demo.py` |
+| `extension/` | The Manifest V3 companion extension, its store listing notes and privacy policy |
+| `workers/county/` | The county-records Worker and its generated county registry |
+| `examples/` | The synthetic demo house and its full sample report |
+| `validation/` | The 50-state validation harness and its results (aggregates only) |
+| [`METHODS.md`](METHODS.md) | The due-diligence methodology, including methods not yet automated |
+| [`VALIDATION.md`](VALIDATION.md) | How the market anchors were tested, and what broke |
 
 ## Validation
 
-The market-temperature and sold-comps stages were tested against **3 zip codes in all 50 states** (150 zips, ~330 live page loads): 100% market-stats coverage, 94.7% sold-comps coverage, and 96.5% cross-source consistency on recent-sale price levels (median agreement within ~6%). The campaign surfaced and fixed two real parser bugs (a $2M cap that erased luxury markets; counties that don't publish square footage) and mapped where the anchors are structurally weak (non-disclosure states, condo/rowhouse-dominant zips). Full methodology, findings, and the rerunnable harness: [VALIDATION.md](VALIDATION.md).
+The offer ladder leans on two numbers read from public pages: the zip's market stats and the median $/sqft of recent sales. Both were tested on **3 zip codes in every state** (150 zips, about 330 live page loads):
 
-## Disclaimer
+- Market stats parsed in **100%** of zips, with no blocks.
+- Sold comps parsed in **94.7%** of zips (at least 3 comps each; 4,789 sold rows in all).
+- The comps median landed within 0.5× to 2× of the market page's independently computed median in **96.5%** of comparable zips, and the median ratio was 1.065.
 
-house-recon is informational tooling, not professional advice. It is not an inspection, an appraisal, a title search, or legal or financial guidance. Offer-ladder acceptance odds — heuristic or AI-refined — are calibrated estimates from public listing signals, not predictions; real acceptance depends on comps, market temperature, and the seller's situation. Respect the terms of service of the websites you access with it. Verify anything that matters with licensed professionals — inspectors, agents, attorneys, and your county's offices.
+The campaign found and fixed two real parser bugs (a $2M cap that erased luxury markets, and counties that don't publish square footage) and mapped where the anchors are weak: non-disclosure states and condo-heavy zips. Full write-up and the rerunnable harness: [VALIDATION.md](VALIDATION.md).
 
-## License
+## Limits, said plainly
 
-[MIT](LICENSE)
+- **The odds are estimates, not predictions.** The offer ladder is calibrated against public market data, not fitted to real offer outcomes; that would need licensed MLS data. Treat it as a starting point for a conversation with your agent.
+- **County coverage is partial.** 33 counties in Ohio and Indiana today. Most other counties run portals that refuse any non-browser client (Schneider Beacon/qPublic) or charge for records, so a server can't fetch them; fetching them through the extension is on the roadmap.
+- **It reads page text.** Listing and market data come from Zillow and Redfin pages as you see them. If a site changes its layout a parser can miss fields; the report counts fields it couldn't read and says so.
+- **The tax projection is Ohio only**, because it uses Ohio's assessment rules.
+- **The aerial view is soft up close.** The free imagery is about 1 metre per pixel, so it shows the lot, the roofline and the neighbours, not the condition of the roof. The Google Maps satellite link is sharper.
+- **No Firefox yet** for the extension (it needs a Manifest V3 port).
+- **It is not an inspection, an appraisal, a title search, or legal or financial advice.** Verify anything that matters with licensed professionals, and respect the terms of service of the sites you use.
+
+## Contributing
+
+- **A county adapter.** Another county on a supported platform (Tyler iasWorld, WTH GIS) is usually a one-line registry entry in the Worker; see [workers/county](workers/county/). A new platform means a new adapter in both the Worker and `house_recon.py`.
+- **Parser or engine changes** go in `house_recon.py` first, then the same change in `docs/recon.js`. Rerun `python examples/make_demo.py` to rebuild the sample report and the web demo from one source.
+- Bugs and ideas: [open an issue](https://github.com/Reggie-Reuss/house-recon/issues).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The Inter font embedded in the web page is under the SIL Open Font License 1.1 ([docs/fonts/Inter-OFL.txt](docs/fonts/Inter-OFL.txt)).
+
+Not affiliated with Zillow, Redfin, Trulia or any county. house-recon is informational tooling, not professional advice.
